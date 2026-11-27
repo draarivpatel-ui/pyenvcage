@@ -1,5 +1,7 @@
 # pyenvcage
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/draarivpatel-ui/pyenvcage/badge)](https://scorecard.dev/viewer/?uri=github.com/draarivpatel-ui/pyenvcage)
+
 pyenvcage is a zero-dependency Python library for strict environment variable validation, immutable configuration objects, secret redaction, and safe dotenv parsing. It targets Python 3.9 through 3.13 and uses only the standard library at runtime.
 
 ## Security posture

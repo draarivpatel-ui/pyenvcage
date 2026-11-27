@@ -212,7 +212,8 @@ class WorkflowAndDocsTests(unittest.TestCase):
 
     def test_ci_permissions_read_only(self):
         text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        self.assertIn("permissions:\n  contents: read", text)
+        self.assertIn("permissions: {}", text)
+        self.assertIn("permissions:\n      contents: read", text)
 
     def test_ci_runs_cli_smoke_test(self):
         text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
@@ -230,7 +231,7 @@ class WorkflowAndDocsTests(unittest.TestCase):
     def test_publish_uses_oidc(self):
         text = (REPO_ROOT / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
         self.assertIn("id-token: write", text)
-        self.assertIn("pypa/gh-action-pypi-publish@release/v1", text)
+        self.assertIn("pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086", text)
 
     def test_publish_has_no_password_or_token_literal(self):
         text = (REPO_ROOT / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8").lower()
