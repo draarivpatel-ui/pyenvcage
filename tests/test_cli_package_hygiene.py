@@ -104,6 +104,14 @@ class CliTests(unittest.TestCase):
         self.assertEqual(3, status)
         self.assertIn("ERR_ENVCAGE_LIMIT_EXCEEDED", stderr)
 
+    def test_unicode_digits_in_numeric_limit_are_rejected(self):
+        stderr_capture = io.StringIO()
+        with redirect_stderr(stderr_capture):
+            with self.assertRaises(SystemExit) as caught:
+                main(["check", ".env", "--max-bytes", "١٢"])
+        self.assertEqual(2, caught.exception.code)
+        self.assertIn("ASCII decimal integer", stderr_capture.getvalue())
+
     def test_parser_builds(self):
         parser = build_parser()
         self.assertEqual("pyenvcage", parser.prog)
@@ -206,6 +214,19 @@ class WorkflowAndDocsTests(unittest.TestCase):
         text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("permissions:\n  contents: read", text)
 
+    def test_ci_runs_cli_smoke_test(self):
+        text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("CLI smoke test", text)
+        self.assertIn("python3 -m pyenvcage check", text)
+        self.assertIn("CLI smoke output leaked a dotenv value", text)
+
+    def test_ci_builds_and_verifies_distributions(self):
+        text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("python3 -m build", text)
+        self.assertIn("Verify clean distributions", text)
+        self.assertIn("pyenvcage/py.typed", text)
+        self.assertIn("source distribution is missing py.typed", text)
+
     def test_publish_uses_oidc(self):
         text = (REPO_ROOT / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
         self.assertIn("id-token: write", text)
@@ -248,6 +269,12 @@ class WorkflowAndDocsTests(unittest.TestCase):
         self.assertIn("Non-goals and limitations", text)
         self.assertIn("Redaction is defense in depth", text)
         self.assertIn("not SSRF protection", text)
+
+    def test_readme_does_not_claim_pypi_release_is_live(self):
+        text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("PyPI release is pending", text)
+        self.assertIn("git+https://github.com/draarivpatel-ui/pyenvcage.git", text)
+        self.assertNotIn("python3 -m pip install pyenvcage\n", text)
 
 
 class RepoHygieneTests(unittest.TestCase):

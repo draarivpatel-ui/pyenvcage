@@ -270,6 +270,11 @@ class FloatValidatorTests(unittest.TestCase):
     def test_large_decimal_overflow_rejected(self):
         assert_parse_invalid(self, t.float(), "9" * 400 + ".0", ERR_ENVCAGE_RANGE)
 
+    def test_negative_zero_is_finite_decimal_input(self):
+        value = t.float().parse("-0.0")
+        self.assertEqual(0.0, value)
+        self.assertEqual(-1.0, math.copysign(1.0, value))
+
 
 add_matrix(
     FloatValidatorTests,
@@ -339,7 +344,7 @@ class PortValidatorTests(unittest.TestCase):
 add_matrix(
     PortValidatorTests,
     "port_valid",
-    [("1", 1), ("80", 80), ("00080", 80), ("443", 443), ("65535", 65535)],
+    [("1", 1), ("80", 80), ("443", 443), ("65535", 65535)],
     port_valid_body,
 )
 
@@ -358,6 +363,8 @@ add_matrix(
         " 80",
         "80 ",
         "0080x",
+        "00080",
+        "080",
         "٨٠",
         "999999999999999999999999999",
         "1.0",
@@ -596,6 +603,7 @@ add_matrix(
         "https://127.0.0.1:8080/",
         "https://[::1]/",
         "https://example.com/%20",
+        "https://example.com/%2f%2A",
         "https://example.com",
     ],
     url_valid_body,
@@ -620,6 +628,14 @@ add_matrix(
         "https://example.com/\t",
         "https:\\example.com\\",
         "http://[::1",
+        "https://exa\x01mple.com/",
+        "https://example.com/\x7f",
+        "https://example.com/\u200b",
+        "https://example.com/\ud800",
+        "https://example.com/%",
+        "https://example.com/%2",
+        "https://example.com/%zz",
+        "https://example.com/%u0041",
     ],
     url_invalid_body,
 )

@@ -59,7 +59,7 @@ def _clean_text(value: Any, fallback: str, limit: int = 500) -> str:
     output = []
     for char in value[:limit]:
         code = ord(char)
-        if code < 0x20 or 0x7F <= code <= 0x9F or unicodedata.category(char) == "Cf":
+        if code < 0x20 or 0x7F <= code <= 0x9F or unicodedata.category(char) in ("Cf", "Cs"):
             output.append(" ")
         else:
             output.append(char)

@@ -16,7 +16,7 @@ Include the affected version, a minimal reproduction, the expected behavior, and
 - Validation bypasses for documented boolean, integer, float, port, URL, enum, JSON, CSV, or duration rules
 - Duplicate JSON key parser differentials or missing depth preflight
 - Missing rejection of null bytes, Unicode format controls, bidirectional controls, or documented whitespace ambiguity
-- Redaction misses for documented raw, URL-encoded, base64, or base64url forms, including overlapping secrets
+- Redaction misses for documented raw text or UTF-8 bytes, URL-encoded, base64, or base64url forms, including overlapping secrets
 - Dotenv shell evaluation, duplicate-key policy bypasses, malformed UTF-8 acceptance, or linear parsing failures
 - FIFO, device, directory, or non-regular file reads through `load_env_file`
 - Size or entry limits that can be bypassed within documented limits

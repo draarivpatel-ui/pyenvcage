@@ -9,7 +9,7 @@ import unittest
 from collections.abc import Mapping
 from types import MappingProxyType
 
-from pyenvcage import EnvCageError, EnvConfig, SecretStr, define_env, t
+from pyenvcage import EnvCageError, EnvConfig, SecretStr, deep_freeze, define_env, t
 from pyenvcage.errors import (
     ERR_ENVCAGE_CONTROL_CHARACTER,
     ERR_ENVCAGE_INVALID_INPUT,
@@ -267,6 +267,11 @@ class RawTransportTests(unittest.TestCase):
             define_env({"A": t.str()}, {"A": "x\u202ey"})
         self.assertEqual(ERR_ENVCAGE_CONTROL_CHARACTER, caught.exception.issues[0]["code"])
 
+    def test_lone_surrogate_rejected_at_transport(self):
+        with self.assertRaises(EnvCageError) as caught:
+            define_env({"A": t.str()}, {"A": "x\ud800y"})
+        self.assertEqual(ERR_ENVCAGE_CONTROL_CHARACTER, caught.exception.issues[0]["code"])
+
     def test_tab_rejected_for_single_line(self):
         with self.assertRaises(EnvCageError) as caught:
             define_env({"A": t.str()}, {"A": "x\ty"})
@@ -307,6 +312,18 @@ class ImmutabilityAndSecretTests(unittest.TestCase):
         config = define_env({"J": t.json()}, {"J": '{"a":[1,2]}'})
         self.assertEqual((1, 2), config["J"]["a"])
 
+    def test_deep_freeze_turns_sets_into_frozensets(self):
+        frozen = deep_freeze({"items": {1, 2}, "already": frozenset((3,))})
+        self.assertIsInstance(frozen["items"], frozenset)
+        self.assertIsInstance(frozen["already"], frozenset)
+        self.assertEqual(frozenset((1, 2)), frozen["items"])
+
+    def test_deep_freeze_turns_bytearray_into_bytes(self):
+        source = bytearray(b"abc")
+        frozen = deep_freeze({"payload": source})
+        self.assertEqual(b"abc", frozen["payload"])
+        self.assertIsInstance(frozen["payload"], bytes)
+
     def test_json_default_mutation_does_not_leak_into_config(self):
         source = {"a": [1]}
         config = define_env({"J": t.json().default(source)}, {})
@@ -334,6 +351,11 @@ class ImmutabilityAndSecretTests(unittest.TestCase):
         secret = SecretStr("a very secret value")
         with self.assertRaises(TypeError):
             pickle.dumps(secret)
+
+    def test_secret_rejects_lone_surrogate(self):
+        with self.assertRaises(EnvCageError) as caught:
+            SecretStr("secret value \ud800")
+        self.assertEqual(ERR_ENVCAGE_INVALID_INPUT, caught.exception.code)
 
     def test_config_repr_masks_secret(self):
         raw = "correct horse battery staple"
@@ -385,6 +407,10 @@ class ErrorShapeTests(unittest.TestCase):
         self.assertNotIn("\n", error.reason)
         self.assertNotIn("\x00", error.reason)
         self.assertNotIn("\u200b", error.reason)
+
+    def test_error_surrogates_are_sanitized(self):
+        error = EnvCageError("X", "one\ud800two")
+        self.assertNotIn("\ud800", error.reason)
 
     def test_error_to_dict_shape(self):
         error = EnvCageError("X", "reason", issues=[{"key": "A"}])

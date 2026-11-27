@@ -6,7 +6,7 @@ import base64
 import copy
 import unittest
 from types import MappingProxyType
-from urllib.parse import quote
+from urllib.parse import quote, quote_plus
 
 from pyenvcage import EnvCageError, SecretStr, define_env, redact, redact_object, redact_string, safe_snapshot, t
 
@@ -78,6 +78,43 @@ class TextRedactionTests(unittest.TestCase):
         config = make_config(secret)
         encoded = quote(secret, safe="!'()*-._~")
         self.assertEqual("[REDACTED]", redact(config, encoded))
+
+    def test_quote_plus_space_form_is_replaced(self):
+        config = make_config()
+        encoded = quote_plus(SECRET, safe="!'()*-._~")
+        self.assertIn("+", encoded)
+        self.assertEqual("x[REDACTED]y", redact(config, "x" + encoded + "y"))
+
+    def test_mixed_space_url_forms_are_replaced(self):
+        config = make_config()
+        mixed = "correct%20horse+battery+staple"
+        self.assertEqual("[REDACTED]", redact(config, mixed))
+
+    def test_raw_secret_in_bytes_is_replaced(self):
+        config = make_config()
+        self.assertEqual(b"x[REDACTED]y", redact(config, b"x" + SECRET.encode("utf-8") + b"y"))
+
+    def test_url_encoded_secret_in_bytes_is_replaced(self):
+        config = make_config()
+        encoded = quote_plus(SECRET, safe="!'()*-._~").encode("ascii")
+        self.assertEqual(b"[REDACTED]", redact(config, encoded))
+
+    def test_base64_secret_in_bytes_is_replaced(self):
+        config = make_config()
+        encoded = base64.b64encode(SECRET.encode("utf-8"))
+        self.assertEqual(b"[REDACTED]", redact(config, encoded))
+
+    def test_bytearray_is_redacted_without_mutation(self):
+        config = make_config()
+        source = bytearray(SECRET.encode("utf-8"))
+        rendered = redact(config, source)
+        self.assertEqual(b"[REDACTED]", rendered)
+        self.assertIsInstance(rendered, bytes)
+        self.assertEqual(SECRET.encode("utf-8"), bytes(source))
+
+    def test_unrelated_bytes_are_unchanged(self):
+        config = make_config()
+        self.assertEqual(b"ordinary diagnostic", redact(config, b"ordinary diagnostic"))
 
     def test_regex_metacharacters_in_secret_are_literal(self):
         secret = "a+b/c?=[]().$%^* correct"
@@ -244,6 +281,49 @@ class ContainerRedactionTests(unittest.TestCase):
         self.assertEqual({"token": "[REDACTED]"}, rendered.nested)
         self.assertEqual(SECRET, holder.detail)
 
+    def test_slotted_object_attributes_are_redacted(self):
+        class SlottedHolder:
+            __slots__ = ("detail", "nested")
+
+        config = make_config()
+        holder = SlottedHolder()
+        holder.detail = SECRET
+        holder.nested = {"token": SECRET}
+        rendered = redact(config, holder)
+        self.assertIsNot(rendered, holder)
+        self.assertIsInstance(rendered, SlottedHolder)
+        self.assertEqual("[REDACTED]", rendered.detail)
+        self.assertEqual({"token": "[REDACTED]"}, rendered.nested)
+        self.assertEqual(SECRET, holder.detail)
+
+    def test_circular_slotted_object_is_redacted_without_recursion(self):
+        class Node:
+            __slots__ = ("child", "detail")
+
+        config = make_config()
+        node = Node()
+        node.child = node
+        node.detail = SECRET
+        rendered = redact(config, node)
+        self.assertIs(rendered.child, rendered)
+        self.assertEqual("[REDACTED]", rendered.detail)
+        self.assertEqual(SECRET, node.detail)
+
+    def test_copy_override_cannot_mutate_original_or_share_output(self):
+        class SelfCopyingHolder:
+            def __init__(self):
+                self.detail = SECRET
+
+            def __copy__(self):
+                return self
+
+        config = make_config()
+        holder = SelfCopyingHolder()
+        rendered = redact(config, holder)
+        self.assertIsNot(rendered, holder)
+        self.assertEqual("[REDACTED]", rendered.detail)
+        self.assertEqual(SECRET, holder.detail)
+
     def test_unrelated_atomic_objects_are_returned(self):
         config = make_config()
         self.assertEqual(42, redact(config, 42))
@@ -276,6 +356,53 @@ class ExceptionRedactionTests(unittest.TestCase):
         rendered = redact(config, exc)
         self.assertNotIn(SECRET, str(rendered.__cause__))
         self.assertIn(SECRET, str(exc.__cause__))
+
+    def test_exception_context_is_redacted(self):
+        config = make_config()
+        context = ValueError("context " + SECRET)
+        exc = RuntimeError("outer")
+        exc.__context__ = context
+        rendered = redact(config, exc)
+        self.assertNotIn(SECRET, str(rendered.__context__))
+        self.assertIn(SECRET, str(exc.__context__))
+
+    def test_exception_notes_are_redacted(self):
+        config = make_config()
+        exc = RuntimeError("outer")
+        exc.__notes__ = ["note " + SECRET]
+        rendered = redact(config, exc)
+        self.assertNotIn(SECRET, rendered.__notes__[0])
+        self.assertIn(SECRET, exc.__notes__[0])
+
+    def test_envcage_error_type_reason_and_issues_are_preserved_and_redacted(self):
+        config = make_config()
+        exc = EnvCageError(
+            "X",
+            "token " + SECRET,
+            issues=[{"key": "K", "code": "C", "reason": "detail " + SECRET}],
+        )
+        rendered = redact(config, exc)
+        self.assertIsInstance(rendered, EnvCageError)
+        self.assertNotIn(SECRET, str(rendered))
+        self.assertNotIn(SECRET, rendered.reason)
+        self.assertNotIn(SECRET, rendered.issues[0]["reason"])
+        self.assertIsInstance(rendered.issues[0], MappingProxyType)
+        self.assertIn(SECRET, exc.reason)
+
+    def test_slotted_exception_attributes_are_redacted(self):
+        class SlottedError(Exception):
+            __slots__ = ("detail",)
+
+            def __init__(self, message, detail):
+                super().__init__(message)
+                self.detail = detail
+
+        config = make_config()
+        exc = SlottedError("outer", SECRET)
+        rendered = redact(config, exc)
+        self.assertIsInstance(rendered, SlottedError)
+        self.assertEqual("[REDACTED]", rendered.detail)
+        self.assertEqual(SECRET, exc.detail)
 
     def test_exception_original_is_not_mutated(self):
         config = make_config()

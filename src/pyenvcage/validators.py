@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import unicodedata
 from collections.abc import Iterable as IterableABC
 from typing import Any, Callable, FrozenSet, Iterable, Optional, Pattern, Sequence, Tuple
 from urllib.parse import urlsplit
@@ -352,6 +353,8 @@ def _make_port() -> Validator:
     def parse(raw: str) -> int:
         if port_re.match(raw) is None:
             invalid(ERR_ENVCAGE_TYPE, "port value must contain only ASCII decimal digits")
+        if len(raw) > 1 and raw.startswith("0"):
+            invalid(ERR_ENVCAGE_TYPE, "port value must not contain leading zeros")
         significant = raw.lstrip("0") or "0"
         if len(significant) > 5:
             invalid(ERR_ENVCAGE_RANGE, "port value must be in the range 1 through 65535")
@@ -413,6 +416,26 @@ def _host_allowed(host: str, allowed_hosts: Tuple[str, ...]) -> bool:
     return False
 
 
+def _has_forbidden_url_character(text: str) -> bool:
+    for char in text:
+        code = ord(char)
+        if code <= 0x1F or 0x7F <= code <= 0x9F or unicodedata.category(char) in ("Cf", "Cs"):
+            return True
+    return False
+
+
+def _has_valid_percent_encoding(text: str) -> bool:
+    index = text.find("%")
+    while index != -1:
+        if index + 2 >= len(text):
+            return False
+        pair = text[index + 1 : index + 3]
+        if any(char not in "0123456789abcdefABCDEF" for char in pair):
+            return False
+        index = text.find("%", index + 3)
+    return True
+
+
 def _make_url(
     *,
     allowed_schemes: Optional[Iterable[str]] = None,
@@ -448,6 +471,10 @@ def _make_url(
             invalid(ERR_ENVCAGE_URL, "url value must not contain whitespace")
         if "\\" in raw:
             invalid(ERR_ENVCAGE_URL, "url value must not contain a backslash")
+        if _has_forbidden_url_character(raw):
+            invalid(ERR_ENVCAGE_URL, "url value contains a forbidden control character")
+        if not _has_valid_percent_encoding(raw):
+            invalid(ERR_ENVCAGE_URL, "url value contains malformed percent encoding")
         try:
             parts = urlsplit(raw)
             hostname = parts.hostname

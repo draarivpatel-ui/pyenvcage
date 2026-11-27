@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import base64
-import copy
 import re
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from urllib.parse import quote
 
@@ -14,6 +14,55 @@ from .errors import ERR_ENVCAGE_INVALID_INPUT, fail
 from .secrets import REDACTED, SecretStr, is_secret_value, secret_value_of
 
 _ATOMIC_TYPES = (str, bytes, bytearray, int, float, bool, type(None))
+
+
+def _slot_names(value: Any) -> Tuple[str, ...]:
+    """Return best-effort names of instance slots defined by a type hierarchy."""
+    names: List[str] = []
+    for cls in type(value).__mro__:
+        slots = cls.__dict__.get("__slots__")
+        if slots is None:
+            continue
+        if isinstance(slots, str):
+            slot_names = (slots,)
+        else:
+            try:
+                slot_names = tuple(slots)
+            except TypeError:
+                continue
+        class_name = cls.__name__.lstrip("_")
+        for name in slot_names:
+            if not isinstance(name, str) or not name or name in ("__dict__", "__weakref__"):
+                continue
+            if name.startswith("__") and not name.endswith("__"):
+                name = "_" + class_name + name
+            if name not in names:
+                names.append(name)
+    return tuple(names)
+
+
+def _vars_or_none(value: Any) -> Optional[Dict[str, Any]]:
+    try:
+        return vars(value)
+    except TypeError:
+        return None
+
+
+def _object_state_children(value: Any) -> Iterable[Any]:
+    data = _vars_or_none(value)
+    if data:
+        for key, child in data.items():
+            if not isinstance(key, _ATOMIC_TYPES):
+                yield key
+            if not isinstance(child, _ATOMIC_TYPES):
+                yield child
+    for name in _slot_names(value):
+        try:
+            child = getattr(value, name)
+        except Exception:
+            continue
+        if not isinstance(child, _ATOMIC_TYPES):
+            yield child
 
 
 def _object_children(value: Any) -> Iterable[Any]:
@@ -33,34 +82,16 @@ def _object_children(value: Any) -> Iterable[Any]:
         for child in value.args:
             if not isinstance(child, _ATOMIC_TYPES):
                 yield child
-        for attr in ("__cause__", "__context__"):
+        for attr in ("__cause__", "__context__", "__notes__"):
             try:
                 child = getattr(value, attr)
             except Exception:
                 continue
             if child is not None and not isinstance(child, _ATOMIC_TYPES):
                 yield child
-        try:
-            data = vars(value)
-        except TypeError:
-            data = None
-        if data:
-            for key, child in data.items():
-                if not isinstance(key, _ATOMIC_TYPES):
-                    yield key
-                if not isinstance(child, _ATOMIC_TYPES):
-                    yield child
+        yield from _object_state_children(value)
         return
-    try:
-        data = vars(value)
-    except TypeError:
-        return
-    if data:
-        for key, child in data.items():
-            if not isinstance(key, _ATOMIC_TYPES):
-                yield key
-            if not isinstance(child, _ATOMIC_TYPES):
-                yield child
+    yield from _object_state_children(value)
 
 
 def collect_secrets(config: Any) -> List[str]:
@@ -119,7 +150,11 @@ def _url_encoded_form_regex(encoded: str) -> re.Pattern:
             and index + 2 < len(encoded)
             and re.match(r"^[0-9A-Fa-f]{2}$", encoded[index + 1 : index + 3]) is not None
         ):
-            pieces.append("%" + _hex_digit_pattern(encoded[index + 1]) + _hex_digit_pattern(encoded[index + 2]))
+            hex_pair = encoded[index + 1 : index + 3]
+            if hex_pair == "20":
+                pieces.append("(?:%20|\\+)")
+            else:
+                pieces.append("%" + _hex_digit_pattern(hex_pair[0]) + _hex_digit_pattern(hex_pair[1]))
             index += 3
         else:
             pieces.append(re.escape(char))
@@ -178,10 +213,32 @@ def redact_text(text: str, forms: List[Dict[str, Any]]) -> str:
     return output
 
 
+_REDACTED_BYTES = REDACTED.encode("ascii")
+
+
+def redact_bytes(data: bytes, forms: List[Dict[str, Any]]) -> bytes:
+    """Apply every registered secret form to immutable bytes."""
+    output = bytes(data)
+    for form in forms:
+        if form["kind"] == "regex":
+            pattern = form.get("bytes_regex")
+            if pattern is None:
+                pattern = re.compile(form["value"].pattern.encode("ascii"))
+                form["bytes_regex"] = pattern
+            output = pattern.sub(lambda _match: _REDACTED_BYTES, output)
+        else:
+            output = output.replace(form["value"].encode("utf-8"), _REDACTED_BYTES)
+    return output
+
+
 def _is_composite(value: Any) -> bool:
     if isinstance(value, _ATOMIC_TYPES) or is_secret_value(value):
         return False
-    return isinstance(value, (Mapping, list, tuple, set, frozenset, BaseException)) or hasattr(value, "__dict__")
+    return (
+        isinstance(value, (Mapping, list, tuple, set, frozenset, BaseException))
+        or hasattr(value, "__dict__")
+        or bool(_slot_names(value))
+    )
 
 
 def _tuple_ids_in_cycles(root: Any) -> Set[int]:
@@ -223,54 +280,61 @@ def _tuple_ids_in_cycles(root: Any) -> Set[int]:
     return cyclic
 
 
-def _copy_exception(value: BaseException, forms: List[Dict[str, Any]], seen: Dict[int, Any], cyclic_tuples: Set[int]) -> BaseException:
+def _blank_instance(value: Any) -> Any:
     try:
-        clone = copy.copy(value)
+        if isinstance(value, BaseException):
+            return BaseException.__new__(type(value))
+        return object.__new__(type(value))
     except Exception:
-        clone = Exception()
-    seen[id(value)] = clone
-    clone.args = tuple(_clone_redacted(child, forms, seen, cyclic_tuples) for child in value.args)
-    try:
-        data = vars(value)
-    except TypeError:
-        data = {}
-    try:
-        clone_data = vars(clone)
-    except TypeError:
-        clone_data = None
-    if clone_data is not None:
+        return None
+
+
+def _copy_object_state(value: Any, clone: Any, forms: List[Dict[str, Any]], seen: Dict[int, Any], cyclic_tuples: Set[int]) -> None:
+    data = _vars_or_none(value)
+    clone_data = _vars_or_none(clone)
+    if data and clone_data is not None and clone_data is not data:
         clone_data.clear()
         for key, child in data.items():
             clean_key = redact_text(key, forms) if isinstance(key, str) else key
             clone_data[clean_key] = _clone_redacted(child, forms, seen, cyclic_tuples)
-    for attr in ("__cause__", "__context__"):
+    for name in _slot_names(value):
+        try:
+            child = getattr(value, name)
+        except Exception:
+            continue
+        clean_child = _clone_redacted(child, forms, seen, cyclic_tuples)
+        try:
+            object.__setattr__(clone, name, clean_child)
+        except Exception:
+            pass
+
+
+def _copy_exception(value: BaseException, forms: List[Dict[str, Any]], seen: Dict[int, Any], cyclic_tuples: Set[int]) -> BaseException:
+    clone = _blank_instance(value)
+    if clone is None:
+        clone = Exception()
+    seen[id(value)] = clone
+    clone.args = tuple(_clone_redacted(child, forms, seen, cyclic_tuples) for child in value.args)
+    _copy_object_state(value, clone, forms, seen, cyclic_tuples)
+    for attr in ("__notes__", "__cause__", "__context__"):
         try:
             child = getattr(value, attr)
         except Exception:
             child = None
         if child is not None:
             try:
-                setattr(clone, attr, _clone_redacted(child, forms, seen, cyclic_tuples))
+                object.__setattr__(clone, attr, _clone_redacted(child, forms, seen, cyclic_tuples))
             except Exception:
                 pass
     return clone
 
 
 def _clone_plain_object(value: Any, forms: List[Dict[str, Any]], seen: Dict[int, Any], cyclic_tuples: Set[int]) -> Any:
-    try:
-        clone = copy.copy(value)
-    except Exception:
+    clone = _blank_instance(value)
+    if clone is None:
         return "<unrepresentable object>"
     seen[id(value)] = clone
-    try:
-        data = vars(value)
-        clone_data = vars(clone)
-    except TypeError:
-        return clone
-    clone_data.clear()
-    for key, child in data.items():
-        clean_key = redact_text(key, forms) if isinstance(key, str) else key
-        clone_data[clean_key] = _clone_redacted(child, forms, seen, cyclic_tuples)
+    _copy_object_state(value, clone, forms, seen, cyclic_tuples)
     return clone
 
 
@@ -279,8 +343,10 @@ def _clone_redacted(value: Any, forms: List[Dict[str, Any]], seen: Dict[int, Any
         return redact_text(value, forms)
     if is_secret_value(value):
         return REDACTED
-    if isinstance(value, (bytes, bytearray, int, float, bool, type(None))):
-        return bytes(value) if isinstance(value, bytearray) else value
+    if isinstance(value, (bytes, bytearray)):
+        return redact_bytes(bytes(value), forms)
+    if isinstance(value, (int, float, bool, type(None))):
+        return value
     marker = id(value)
     if marker in seen:
         return seen[marker]
@@ -296,6 +362,10 @@ def _clone_redacted(value: Any, forms: List[Dict[str, Any]], seen: Dict[int, Any
                 clone_dict[clean_key] = clean_child
             except TypeError:
                 clone_dict[REDACTED] = clean_child
+        if isinstance(value, MappingProxyType):
+            frozen_proxy = MappingProxyType(clone_dict)
+            seen[marker] = frozen_proxy
+            return frozen_proxy
         return clone_dict
     if isinstance(value, list):
         clone_list: List[Any] = []
@@ -331,7 +401,7 @@ def _clone_redacted(value: Any, forms: List[Dict[str, Any]], seen: Dict[int, Any
             return frozen
         except TypeError:
             return clone_items
-    if hasattr(value, "__dict__"):
+    if hasattr(value, "__dict__") or _slot_names(value):
         return _clone_plain_object(value, forms, seen, cyclic_tuples)
     return value
 

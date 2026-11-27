@@ -45,7 +45,7 @@ def _is_line_or_tab_control(char: str) -> bool:
 
 def contains_forbidden_control(text: str) -> bool:
     for char in text:
-        if _is_c0_or_c1_control(char) or unicodedata.category(char) == "Cf":
+        if _is_c0_or_c1_control(char) or unicodedata.category(char) in ("Cf", "Cs"):
             return True
     return False
 
@@ -70,6 +70,10 @@ def deep_freeze(value: Any) -> Any:
         return MappingProxyType({key: deep_freeze(child) for key, child in value.items()})
     if isinstance(value, (list, tuple)):
         return tuple(deep_freeze(child) for child in value)
+    if isinstance(value, (set, frozenset)):
+        return frozenset(deep_freeze(child) for child in value)
+    if isinstance(value, bytearray):
+        return bytes(value)
     return value
 
 

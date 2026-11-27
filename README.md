@@ -9,12 +9,12 @@ pyenvcage is a zero-dependency Python library for strict environment variable va
 - `define_env` aggregates every field failure into one `EnvCageError`. Validation reasons are fixed policy text and do not echo the rejected raw value.
 - `EnvConfig` is an immutable mapping. JSON objects become immutable mapping proxies and JSON arrays become tuples.
 - `t.bool()` accepts only `true`, `false`, `1`, `0`, `yes`, and `no`, case insensitively.
-- `t.int()` and `t.port()` use ASCII decimal digits only. Signs, exponent notation, hex, octal, Unicode digits, trailing junk, booleans, and out-of-range values are rejected. Ports must be in the range 1 through 65535.
+- `t.int()` and `t.port()` use ASCII decimal digits only. Signs, exponent notation, hex, octal, Unicode digits, trailing junk, booleans, and out-of-range values are rejected. Ports must be in the range 1 through 65535 and must not use leading zeros.
 - `t.float()` accepts finite decimal input only and rejects `NaN`, infinities, exponent notation, overflow, booleans, and trailing junk.
-- `t.url()` requires an absolute URL with an allowed scheme. The default schemes are `https` and `http`, so `javascript`, `file`, and `data` are blocked. Optional policy can require HTTPS, reject credentials, and restrict hosts. Host entries are exact by default. A `*.example.com` entry matches proper subdomains only through a dot boundary, never the bare domain or a dotless suffix.
+- `t.url()` requires an absolute URL with an allowed scheme, rejects control characters and malformed percent encoding, and uses `https` and `http` as the default schemes, so `javascript`, `file`, and `data` are blocked. Optional policy can require HTTPS, reject credentials, and restrict hosts. Host entries are exact by default. A `*.example.com` entry matches proper subdomains only through a dot boundary, never the bare domain or a dotless suffix.
 - `t.secret()` returns a `SecretStr`. `repr`, `str`, `format`, configuration display, snapshots, and redacted copies show `[REDACTED]`; the value is exposed only by an explicit `.reveal()` call. Obvious placeholders and repeated single-character strings are rejected.
 - `t.json()` performs deterministic lexical depth preflight before parsing, rejects duplicate keys after Unicode escape decoding through `object_pairs_hook`, rejects `NaN` and infinities including numeric overflow, rejects lone surrogates, and blocks reserved or caller-configured dangerous keys.
-- `redact()` replaces registered raw secrets and, for secrets of at least 8 UTF-8 bytes, canonical URL-encoded forms with case-insensitive percent hex plus padded and unpadded base64 and base64url forms. Forms are applied longest first without truncating overlapping secrets. Dicts, lists, tuples, sets, exceptions, plain object attributes, and circular containers are copied rather than mutated.
+- `redact()` replaces registered raw secrets in text and UTF-8 bytes and, for secrets of at least 8 UTF-8 bytes, URL-encoded forms with case-insensitive percent hex and spaces in `%20` or `+` form plus padded and unpadded base64 and base64url forms. Forms are applied longest first without truncating overlapping secrets. Dicts, lists, tuples, sets, exceptions, plain object attributes, slotted object attributes, and circular containers are copied rather than mutated.
 - `parse_dotenv()` never evaluates shell substitution or backticks. It accepts one leading UTF-8 byte order mark, uses only ASCII spaces and tabs as structural whitespace, supports strict duplicate policy, enforces byte, entry, key, and value limits, and parses quoted values in linear time without character-by-character string concatenation.
 - `load_env_file()` opens with `os.open`, verifies the opened descriptor with `os.fstat`, and rejects FIFOs, devices, sockets, directories, and other non-regular files before reading. File bytes are bounded and decoded as strict UTF-8.
 - The `python3 -m pyenvcage check` CLI reports counts, key names, line numbers, and stable error codes. It never prints dotenv values.
@@ -29,8 +29,16 @@ pyenvcage is a zero-dependency Python library for strict environment variable va
 
 ## Installation
 
+The PyPI release is pending until the repository is registered for trusted publishing and a first release is tagged. Until then, install directly from GitHub:
+
 ```bash
-python3 -m pip install pyenvcage
+python3 -m pip install "git+https://github.com/draarivpatel-ui/pyenvcage.git"
+```
+
+For local development or audit use, clone the repository and run commands with `PYTHONPATH=src` or install the checkout in editable mode:
+
+```bash
+python3 -m pip install -e .
 ```
 
 ## Quickstart
@@ -128,7 +136,7 @@ Every expected library failure is an `EnvCageError` with a stable machine-readab
 
 ## Test evidence and development
 
-The offline unittest suite currently contains 610 real tests covering validators, schema defaults, immutability, error aggregation, secret representation, redaction encodings, circular structures, dotenv syntax, file type safety, CLI behavior, packaging metadata, typing exports, and repository hygiene. All 610 tests passed in the local verification run for this commit.
+The offline unittest suite currently contains 644 real tests covering validators, schema defaults, immutability, error aggregation, secret representation, redaction encodings, circular structures, dotenv syntax, file type safety, CLI behavior, packaging metadata, typing exports, and repository hygiene. All 644 tests passed in the local verification run for this commit.
 
 Run the suite with:
 

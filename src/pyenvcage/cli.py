@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from typing import Optional, Sequence
 
@@ -18,6 +19,8 @@ from .errors import EnvCageError
 
 
 def _positive_int(text: str) -> int:
+    if re.match(r"^[+-]?[0-9]+$", text) is None:
+        raise argparse.ArgumentTypeError("must be an ASCII decimal integer")
     try:
         value = int(text, 10)
     except ValueError:

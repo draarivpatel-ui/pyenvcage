@@ -26,6 +26,8 @@ class SecretStr:
     def __init__(self, value: str) -> None:
         if not isinstance(value, str) or len(value) == 0:
             fail(ERR_ENVCAGE_INVALID_INPUT, "secret value must be a non-empty string")
+        if any(0xD800 <= ord(char) <= 0xDFFF for char in value):
+            fail(ERR_ENVCAGE_INVALID_INPUT, "secret value must contain valid Unicode scalar characters")
         with _SECRET_LOCK:
             _SECRET_VALUES[self] = value
 
