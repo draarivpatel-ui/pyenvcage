@@ -11,7 +11,7 @@ pyenvcage is a zero-dependency Python library for strict environment variable va
 - `define_env` aggregates every field failure into one `EnvCageError`. Validation reasons are fixed policy text and do not echo the rejected raw value.
 - `EnvConfig` is an immutable mapping. JSON objects become immutable mapping proxies and JSON arrays become tuples.
 - `t.bool()` accepts only `true`, `false`, `1`, `0`, `yes`, and `no`, case insensitively.
-- `t.int()` and `t.port()` use ASCII decimal digits only. Signs, exponent notation, hex, octal, Unicode digits, trailing junk, booleans, and out-of-range values are rejected. Ports must be in the range 1 through 65535 and must not use leading zeros.
+- `t.int()` uses ASCII decimal digits with one optional leading minus sign for negative values. Leading plus signs, exponent notation, hex, octal, Unicode digits, trailing junk, booleans, and out-of-range values are rejected. `t.port()` uses unsigned ASCII decimal digits only. Ports must be in the range 1 through 65535 and must not use leading zeros.
 - `t.float()` accepts finite decimal input only and rejects `NaN`, infinities, exponent notation, overflow, booleans, and trailing junk.
 - `t.url()` requires an absolute URL with an allowed scheme, rejects control characters and malformed percent encoding, and uses `https` and `http` as the default schemes, so `javascript`, `file`, and `data` are blocked. Optional policy can require HTTPS, reject credentials, and restrict hosts. Host entries are exact by default. A `*.example.com` entry matches proper subdomains only through a dot boundary, never the bare domain or a dotless suffix.
 - `t.secret()` returns a `SecretStr`. `repr`, `str`, `format`, configuration display, snapshots, and redacted copies show `[REDACTED]`; the value is exposed only by an explicit `.reveal()` call. Obvious placeholders and repeated single-character strings are rejected.
@@ -138,7 +138,7 @@ Every expected library failure is an `EnvCageError` with a stable machine-readab
 
 ## Test evidence and development
 
-The offline unittest suite currently contains 644 real tests covering validators, schema defaults, immutability, error aggregation, secret representation, redaction encodings, circular structures, dotenv syntax, file type safety, CLI behavior, packaging metadata, typing exports, and repository hygiene. All 644 tests passed in the local verification run for this commit.
+The offline unittest suite currently contains 652 real tests covering validators, schema defaults, immutability, error aggregation, secret representation, redaction encodings, circular structures, dotenv syntax, file type safety, CLI behavior, packaging metadata, typing exports, and repository hygiene. All 652 tests passed in the local verification run for this commit.
 
 Run the suite with:
 

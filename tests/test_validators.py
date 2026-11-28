@@ -183,6 +183,21 @@ class IntegerValidatorTests(unittest.TestCase):
     def test_int64_minimum_accepted(self):
         self.assertEqual(-(2 ** 63), t.int().parse(str(-(2 ** 63))))
 
+    def test_negative_input_is_supported(self):
+        self.assertEqual(-5, t.int().parse("-5"))
+
+    def test_negative_min_accepts_negative_input(self):
+        self.assertEqual(-5, t.int(min=-10).parse("-5"))
+
+    def test_plus_prefixed_input_is_rejected(self):
+        assert_parse_invalid(self, t.int(), "+5", ERR_ENVCAGE_TYPE)
+
+    def test_trailing_lf_is_rejected(self):
+        assert_parse_invalid(self, t.int(), "12\n", ERR_ENVCAGE_TYPE)
+
+    def test_negative_trailing_lf_is_rejected(self):
+        assert_parse_invalid(self, t.int(), "-5\n", ERR_ENVCAGE_TYPE)
+
     def test_int64_above_maximum_rejected(self):
         assert_parse_invalid(self, t.int(), str(2 ** 63), ERR_ENVCAGE_RANGE)
 
@@ -197,7 +212,6 @@ add_matrix(
         ("0", 0),
         ("1", 1),
         ("-1", -1),
-        ("+1", 1),
         ("00012", 12),
         ("-00012", -12),
         ("42", 42),
@@ -213,6 +227,7 @@ add_matrix(
         "",
         "+",
         "-",
+        "+1",
         " 1",
         "1 ",
         "1.0",
@@ -274,6 +289,9 @@ class FloatValidatorTests(unittest.TestCase):
         value = t.float().parse("-0.0")
         self.assertEqual(0.0, value)
         self.assertEqual(-1.0, math.copysign(1.0, value))
+
+    def test_trailing_lf_is_rejected(self):
+        assert_parse_invalid(self, t.float(), "1.5\n", ERR_ENVCAGE_TYPE)
 
 
 add_matrix(
@@ -339,6 +357,9 @@ class PortValidatorTests(unittest.TestCase):
     def test_default_output_rejects_zero(self):
         with self.assertRaises(ValidationFailure):
             t.port().parse_output(0)
+
+    def test_trailing_lf_is_rejected(self):
+        assert_parse_invalid(self, t.port(), "80\n", ERR_ENVCAGE_TYPE)
 
 
 add_matrix(
@@ -861,6 +882,9 @@ class DurationValidatorTests(unittest.TestCase):
 
     def test_unicode_space_separator_rejected(self):
         assert_parse_invalid(self, t.duration_ms(), "1h\u200330m", ERR_ENVCAGE_DURATION)
+
+    def test_embedded_lf_before_separator_rejected(self):
+        assert_parse_invalid(self, t.duration_ms(), "1s\n 30m", ERR_ENVCAGE_DURATION)
 
     def test_uppercase_units_accepted(self):
         self.assertEqual(1500, t.duration_ms().parse("1S 500MS"))

@@ -289,7 +289,7 @@ def _make_integer(*, min: int = _INT64_MIN, max: int = _INT64_MAX) -> Validator:
         schema_fail("min and max must be integers")
     if min > max:
         schema_fail("min must not exceed max")
-    integer_re = re.compile(r"^[+-]?[0-9]+$")
+    integer_re = re.compile(r"\A-?[0-9]+\Z")
 
     def check_number(value: int) -> int:
         if isinstance(value, bool) or not isinstance(value, int):
@@ -301,8 +301,8 @@ def _make_integer(*, min: int = _INT64_MIN, max: int = _INT64_MAX) -> Validator:
         return value
 
     def parse(raw: str) -> int:
-        if integer_re.match(raw) is None:
-            invalid(ERR_ENVCAGE_TYPE, "integer value must contain only ASCII decimal digits and an optional sign")
+        if integer_re.fullmatch(raw) is None:
+            invalid(ERR_ENVCAGE_TYPE, "integer value must contain only ASCII decimal digits and an optional leading minus sign")
         try:
             value = int(raw, 10)
         except ValueError:
@@ -322,7 +322,7 @@ def _make_float(*, min: Optional[float] = None, max: Optional[float] = None) -> 
     maximum = None if max is None else _finite_float_option("max", max)
     if minimum is not None and maximum is not None and minimum > maximum:
         schema_fail("min must not exceed max")
-    number_re = re.compile(r"^[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$")
+    number_re = re.compile(r"\A[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)\Z")
 
     def check_number(value: float) -> float:
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
@@ -335,7 +335,7 @@ def _make_float(*, min: Optional[float] = None, max: Optional[float] = None) -> 
         return output
 
     def parse(raw: str) -> float:
-        if number_re.match(raw) is None:
+        if number_re.fullmatch(raw) is None:
             invalid(ERR_ENVCAGE_TYPE, "float value must be a decimal number without exponent notation")
         return check_number(float(raw))
 
@@ -348,10 +348,10 @@ def _make_float(*, min: Optional[float] = None, max: Optional[float] = None) -> 
 
 
 def _make_port() -> Validator:
-    port_re = re.compile(r"^[0-9]+$")
+    port_re = re.compile(r"\A[0-9]+\Z")
 
     def parse(raw: str) -> int:
-        if port_re.match(raw) is None:
+        if port_re.fullmatch(raw) is None:
             invalid(ERR_ENVCAGE_TYPE, "port value must contain only ASCII decimal digits")
         if len(raw) > 1 and raw.startswith("0"):
             invalid(ERR_ENVCAGE_TYPE, "port value must not contain leading zeros")
@@ -757,8 +757,8 @@ def _make_duration_ms(*, min: int = 0, max: int = _SAFE_MS_MAX) -> Validator:
     if min > max:
         schema_fail("min must not exceed max")
     factors = {"ms": 1, "s": 1000, "m": 60000, "h": 3600000, "d": 86400000}
-    segment_re = re.compile(r"^([0-9]+(?:\.[0-9]+)?)(ms|s|m|h|d)$", re.IGNORECASE)
-    bare_ms_re = re.compile(r"^[0-9]+$")
+    segment_re = re.compile(r"\A([0-9]+(?:\.[0-9]+)?)(ms|s|m|h|d)\Z", re.IGNORECASE)
+    bare_ms_re = re.compile(r"\A[0-9]+\Z")
 
     def check_range(total: int) -> int:
         if total < min:
@@ -772,7 +772,7 @@ def _make_duration_ms(*, min: int = 0, max: int = _SAFE_MS_MAX) -> Validator:
     def parse(raw: str) -> int:
         if raw != raw.strip() or raw == "":
             invalid(ERR_ENVCAGE_DURATION, "duration value must not have leading or trailing whitespace")
-        if bare_ms_re.match(raw) is not None:
+        if bare_ms_re.fullmatch(raw) is not None:
             significant = raw.lstrip("0") or "0"
             if len(significant) > 19:
                 invalid(ERR_ENVCAGE_RANGE, "duration value is above max")
@@ -781,7 +781,7 @@ def _make_duration_ms(*, min: int = 0, max: int = _SAFE_MS_MAX) -> Validator:
         used_units = set()
         total = 0
         for part in parts:
-            match = segment_re.match(part)
+            match = segment_re.fullmatch(part)
             if match is None:
                 invalid(ERR_ENVCAGE_DURATION, "duration value has an invalid segment or unit")
             unit = match.group(2).lower()
